@@ -3,134 +3,640 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ProcrastiNoT — Edge AI &amp; IoT Web Platform</title>
+  <title>ProcrastiNoT — Edge AI &amp; IoT Study Platform</title>
   <style>
     :root {
-      --bg: #0f172a; --card: #1e293b; --border: #334155;
-      --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8;
-      --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
+      --bg: #070b14;
+      --bg-glow: radial-gradient(circle at 15% 0%, rgba(56, 189, 248, 0.12), transparent 40%),
+                 radial-gradient(circle at 85% 10%, rgba(99, 102, 241, 0.12), transparent 38%);
+      --surface: rgba(17, 24, 39, 0.82);
+      --surface-solid: #111827;
+      --surface-2: #0b1220;
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --radius: 16px;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
     }
+
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
-    header { padding: 16px 24px; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
-    header h1 { margin: 0; font-size: 1.25rem; }
-    .badge { font-size: 0.78rem; padding: 4px 10px; border-radius: 999px; background: #0c4a6e; color: #7dd3fc; border: 1px solid #0284c7; }
-    .badge.ok { background: #14532d; color: #86efac; border-color: #16a34a; }
-    .badge.warn { background: #78350f; color: #fde68a; border-color: #d97706; }
-    main { max-width: 1200px; margin: 0 auto; padding: 20px; display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
-    .card.wide { grid-column: 1 / -1; }
-    h2 { margin: 0 0 12px; font-size: 1rem; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
-    label { display: block; font-size: 0.82rem; color: var(--muted); margin: 8px 0 4px; }
-    input, button { font: inherit; border-radius: 8px; border: 1px solid var(--border); padding: 8px 10px; }
-    input { width: 100%; background: #0f172a; color: var(--text); }
-    button { background: #0284c7; color: #fff; border-color: #0284c7; cursor: pointer; font-weight: 600; }
-    button:hover { filter: brightness(1.1); }
-    button.secondary { background: #334155; border-color: #475569; }
-    button:disabled { opacity: 0.45; cursor: not-allowed; }
-    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .stat { background: #0f172a; padding: 10px; border-radius: 8px; border: 1px solid var(--border); }
-    .stat small { color: var(--muted); display: block; font-size: 0.75rem; }
-    .stat strong { font-size: 1.05rem; }
-    canvas#poseMap { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--border); background: #0f2030; display: block; }
-    video#webcam { width: 100%; max-height: 150px; object-fit: cover; border-radius: 8px; background: #000; margin-top: 10px; display: block; }
-    video#webcam.hidden-keep-alive { width: 160px; height: 120px; position: fixed; left: -9999px; top: 0; pointer-events: none; }
-    .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
-    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
-    th { color: var(--muted); font-weight: 600; }
-    .mono { font-family: ui-monospace, monospace; font-size: 0.82rem; }
-    #log { max-height: 120px; overflow-y: auto; background: #0b1220; padding: 8px; border-radius: 8px; font-size: 0.78rem; color: #cbd5e1; margin-top: 10px; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      background-image: var(--bg-glow);
+      background-attachment: fixed;
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Sticky Glass Navbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      background: rgba(7, 11, 20, 0.78);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.8);
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 1.08rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .brand small {
+      display: block;
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin-top: -2px;
+    }
+
+    /* Smooth Segmented Site Switcher */
+    .nav-tabs {
+      display: inline-flex;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border);
+      padding: 4px;
+      border-radius: 999px;
+      gap: 4px;
+    }
+    .nav-tab {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 8px 18px;
+      border-radius: 999px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.22s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .nav-tab:hover { color: var(--text); }
+    .nav-tab.active {
+      background: linear-gradient(135deg, #0284c7, #4f46e5);
+      color: #fff;
+      box-shadow: 0 4px 16px rgba(56, 189, 248, 0.28);
+    }
+
+    .status-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .pill {
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(30, 41, 59, 0.9);
+      color: #cbd5e1;
+      border: 1px solid var(--border);
+      transition: all 0.25s ease;
+    }
+    .pill.ok { background: rgba(20, 83, 45, 0.55); color: #86efac; border-color: rgba(34, 197, 94, 0.45); }
+    .pill.warn { background: rgba(120, 53, 15, 0.48); color: #fde68a; border-color: rgba(245, 158, 11, 0.45); }
+
+    .icon-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.8);
+      color: var(--text);
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      font-size: 1rem;
+      transition: all 0.2s ease;
+    }
+    .icon-btn:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.14); }
+
+    /* Collapsible Connection Drawer */
+    .drawer {
+      max-width: 1220px;
+      margin: 14px auto 0;
+      padding: 0 20px;
+      display: none;
+    }
+    .drawer.open { display: block; animation: fadeSlide 0.2s ease; }
+
+    /* Main Views */
+    .container {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+    .view { display: none; }
+    .view.active { display: block; animation: fadeSlide 0.24s ease; }
+
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(7px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Cards & Grids */
+    .card {
+      background: var(--surface);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .card h2 span.sub {
+      font-size: 0.76rem;
+      font-weight: 500;
+      color: var(--muted);
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .metric-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+    .metric-box:hover { transform: translateY(-2px); border-color: var(--border-strong); }
+    .metric-box small {
+      display: block;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .metric-box strong {
+      font-size: 1.32rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .metric-box strong.accent { color: var(--accent); }
+    .metric-box strong.ok { color: #4ade80; }
+
+    .work-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    .dash-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 900px) {
+      .work-grid, .dash-grid { grid-template-columns: 1fr; }
+    }
+
+    /* Controls & Inputs */
+    label {
+      display: block;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin: 10px 0 5px;
+    }
+    input, select {
+      width: 100%;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font: inherit;
+      font-size: 0.88rem;
+      outline: none;
+      transition: border-color 0.2s ease;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 14px;
+    }
+    button.btn {
+      font: inherit;
+      font-size: 0.84rem;
+      font-weight: 600;
+      padding: 9px 15px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      color: #fff;
+    }
+    button.btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.08); }
+    button.btn.secondary {
+      background: rgba(30, 41, 59, 0.9);
+      border-color: var(--border);
+      color: #e2e8f0;
+    }
+    button.btn.secondary:hover:not(:disabled) { border-color: var(--border-strong); background: #1e293b; }
+    button.btn.danger {
+      background: rgba(153, 27, 27, 0.75);
+      border-color: rgba(239, 68, 68, 0.4);
+    }
+    button.btn:disabled { opacity: 0.42; cursor: not-allowed; }
+
+    canvas#poseMap {
+      width: 100%;
+      height: auto;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #0b1526;
+      display: block;
+    }
+
+    .mini-stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .mini-stat {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .mini-stat small { display: block; font-size: 0.72rem; color: var(--muted); }
+    .mini-stat strong { font-size: 0.92rem; }
+
+    /* Progress Bars for Dashboard */
+    .bar-list { display: flex; flex-direction: column; gap: 12px; }
+    .bar-item-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      margin-bottom: 5px;
+    }
+    .bar-track {
+      height: 9px;
+      background: var(--surface-2);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.4s ease;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    }
+
+    /* Table */
+    .table-tools {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .table-wrap { overflow-x: auto; max-height: 430px; overflow-y: auto; border-radius: 10px; border: 1px solid var(--border); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    thead th {
+      position: sticky;
+      top: 0;
+      background: #0f172a;
+      color: var(--muted);
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      font-weight: 600;
+    }
+    tbody td {
+      padding: 9px 12px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+    }
+    tbody tr:hover { background: rgba(56, 189, 248, 0.05); }
+    .tag {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      background: rgba(51, 65, 85, 0.7);
+    }
+    .tag.focus { background: rgba(20, 83, 45, 0.6); color: #86efac; }
+    .tag.warn { background: rgba(120, 53, 15, 0.6); color: #fde68a; }
+    .tag.info { background: rgba(12, 74, 110, 0.65); color: #7dd3fc; }
+
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    #log {
+      max-height: 130px;
+      overflow-y: auto;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 10px;
+      border-radius: 10px;
+      font-size: 0.76rem;
+      color: #cbd5e1;
+      margin-top: 12px;
+      white-space: pre-wrap;
+    }
+
+    /* Background-safe persistent webcam element (never display:none!) */
+    video#webcam.hidden-keep-alive {
+      width: 160px;
+      height: 120px;
+      position: fixed;
+      left: -9999px;
+      top: 0;
+      pointer-events: none;
+    }
+    video#webcam.pip-visible {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      width: 240px;
+      height: 160px;
+      object-fit: cover;
+      border-radius: 14px;
+      border: 2px solid var(--accent);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+      background: #000;
+      z-index: 60;
+    }
   </style>
 </head>
 <body>
-  <header>
-    <div>
-      <h1>ProcrastiNoT Web Edge Platform</h1>
-      <small style="color:var(--muted)">Client-side MediaPipe + RBF SVM (delta72) &bull; Wireless Supabase Realtime &bull; Zero Video Upload</small>
+
+  <!-- Persistent video outside tabs so switching Workspace <-> Dashboard never pauses camera -->
+  <video id="webcam" class="hidden-keep-alive" autoplay playsinline muted></video>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div>
+        <h1>ProcrastiNoT</h1>
+        <small>Edge AI + Wireless IoT Companion</small>
+      </div>
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <span id="edgeBadge" class="badge">Edge AI: Loading…</span>
-      <span id="picoBadge" class="badge warn">Pico Link: Disconnected</span>
-      <span id="cloudBadge" class="badge warn">Cloud Sync: Idle</span>
+
+    <nav class="nav-tabs" aria-label="Platform Views">
+      <button id="navWorkBtn" class="nav-tab active" data-view="work">🎯 Study Workspace</button>
+      <button id="navDashBtn" class="nav-tab" data-view="dashboard">📊 Analytics Dashboard</button>
+    </nav>
+
+    <div class="status-strip">
+      <span id="edgeBadge" class="pill">Edge AI: Loading…</span>
+      <span id="picoBadge" class="pill warn">Pico: Connecting…</span>
+      <span id="cloudBadge" class="pill">Cloud: Idle</span>
+      <button id="toggleSettingsDrawerBtn" class="icon-btn" title="Device &amp; Cloud Connection Settings">⚙️</button>
     </div>
   </header>
 
-  <main>
-    <section class="card">
-      <h2>1. Device &amp; Cloud Connection</h2>
-      <label>Supabase Project URL</label>
-      <input id="sbUrl" value="https://bohmywmdkmsuveaolpbv.supabase.co" />
-      <label>Supabase Publishable / Anon Key (safe for browser)</label>
-      <input id="sbKey" type="password" placeholder="sb_publishable_... or eyJ..." />
-      <label>Pico Device ID (16-char hex printed on Pico / QR)</label>
-      <input id="deviceId" placeholder="e.g. e6635c858f..." />
-      <div class="row">
-        <button id="connectBtn">Connect Pico &amp; Cloud</button>
-        <button id="disconnectBtn" class="secondary" disabled>Disconnect</button>
+  <!-- Collapsible Connection Drawer (clean by default since DEFAULTS auto-connect) -->
+  <section id="settingsDrawer" class="drawer">
+    <div class="card">
+      <h2>
+        Device &amp; Cloud Connection Settings
+        <button id="closeDrawerBtn" class="btn secondary" style="padding:5px 10px;font-size:0.76rem">Close</button>
+      </h2>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
+        <div>
+          <label>Supabase Project URL</label>
+          <input id="sbUrl" />
+        </div>
+        <div>
+          <label>Supabase Publishable / Anon Key</label>
+          <input id="sbKey" type="password" placeholder="sb_publishable_... or eyJ..." />
+        </div>
+        <div>
+          <label>Pico Device ID</label>
+          <input id="deviceId" placeholder="e.g. 16606cfab2c7f493" />
+        </div>
       </div>
-      <div class="grid2" style="margin-top:12px">
-        <div class="stat"><small>Firmware Banner</small><strong id="bannerTxt" class="mono">—</strong></div>
-        <div class="stat"><small>Cloud Synced / Pending</small><strong id="syncTxt">0 / 0</strong></div>
+      <div class="btn-row">
+        <button id="connectBtn" class="btn">Connect / Reconnect</button>
+        <button id="disconnectBtn" class="btn secondary" disabled>Disconnect</button>
+        <a href="http://127.0.0.1:8766" target="_blank" rel="noopener" class="btn secondary" style="text-decoration:none">Open Local Gateway (Backup)</a>
       </div>
-      <div id="log" class="mono"></div>
+    </div>
+  </section>
+
+  <main class="container">
+
+    <!-- ==================== VIEW 1: STUDY WORKSPACE ==================== -->
+    <section id="view-work" class="view active">
+      <div class="hero-grid">
+        <div class="metric-box">
+          <small>Current Subject</small>
+          <strong id="stSubject" class="accent">—</strong>
+        </div>
+        <div class="metric-box">
+          <small>System State</small>
+          <strong id="stState">—</strong>
+        </div>
+        <div class="metric-box">
+          <small>Focus Time</small>
+          <strong id="stFocus" class="ok mono">00:00</strong>
+        </div>
+        <div class="metric-box">
+          <small>Break / Off-Task</small>
+          <strong id="stOther" class="mono">00:00 / 00:00</strong>
+        </div>
+        <div class="metric-box">
+          <small>Ultrasonic Sensor</small>
+          <strong id="stUs">—</strong>
+        </div>
+        <div class="metric-box">
+          <small>Pico AI Status</small>
+          <strong id="stCam">—</strong>
+        </div>
+      </div>
+
+      <div class="work-grid">
+        <div class="card">
+          <h2>
+            Local Browser Edge AI (delta72-svm)
+            <span id="latencyTxt" class="sub mono">— ms</span>
+          </h2>
+          <canvas id="poseMap" width="620" height="320"></canvas>
+          <div class="btn-row">
+            <button id="startAiBtn" class="btn">▶ Start Camera &amp; Calibrate</button>
+            <button id="recalBtn" class="btn secondary" disabled>↺ Recalibrate (R)</button>
+            <button id="stopAiBtn" class="btn danger" disabled>■ Stop Camera</button>
+            <button id="togglePreviewBtn" class="btn secondary">📷 Toggle Mini Video</button>
+          </div>
+          <div class="mini-stats">
+            <div class="mini-stat">
+              <small>Live Edge Prediction</small>
+              <strong id="predTxt">Idle</strong>
+            </div>
+            <div class="mini-stat">
+              <small>Last Sent to Pico</small>
+              <strong id="sentTxt" class="mono">—</strong>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:18px">
+          <div class="card">
+            <h2>Push Settings to Pico <span class="sub">Wireless</span></h2>
+            <label>Subjects (1–12 names separated by |)</label>
+            <input id="subjectsInput" value="Math|Physics|CS|German" />
+            <label>Leave Durations in minutes (4 numbers separated by |)</label>
+            <input id="leaveInput" value="5|10|15|20" />
+            <div class="btn-row">
+              <button id="pushSettingsBtn" class="btn" disabled>Send to Pico</button>
+            </div>
+            <p id="settingsStatus" style="font-size:0.8rem;color:var(--muted);margin:10px 0 0">
+              Ready to push settings once Pico channel subscribes.
+            </p>
+          </div>
+
+          <div class="card">
+            <h2>Live Link Diagnostics <span id="syncTxt" class="sub mono">0 synced / 0 pending</span></h2>
+            <div class="mini-stat">
+              <small>Firmware Banner</small>
+              <strong id="bannerTxt" class="mono" style="font-size:0.78rem">Waiting for Pico boot / event…</strong>
+            </div>
+            <div id="log" class="mono"></div>
+          </div>
+        </div>
+      </div>
     </section>
 
-    <section class="card">
-      <h2>2. Browser Edge AI (delta72-svm) <span id="latencyTxt" class="mono" style="font-size:0.8rem;color:var(--muted)">— ms</span></h2>
-      <canvas id="poseMap" width="600" height="320"></canvas>
-      <video id="webcam" autoplay playsinline muted></video>
-      <div class="row">
-        <button id="startAiBtn">Start Camera &amp; Calibrate</button>
-        <button id="recalBtn" class="secondary" disabled>Recalibrate (R)</button>
-        <button id="stopAiBtn" class="secondary" disabled>Stop Camera</button>
-        <button id="togglePreviewBtn" class="secondary">Toggle Video</button>
+    <!-- ==================== VIEW 2: ANALYTICS DASHBOARD ==================== -->
+    <section id="view-dashboard" class="view">
+      <div class="card" style="margin-bottom:18px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
+        <div>
+          <h2 style="margin:0">Cloud Study Analytics &amp; Telemetry Dashboard</h2>
+          <span id="readbackStatus" style="font-size:0.8rem;color:var(--muted)">
+            Synced directly with Supabase PostgreSQL (canvas_events) + live Pico stream.
+          </span>
+        </div>
+        <div class="btn-row" style="margin:0">
+          <button id="refreshCloudBtn" class="btn secondary">⟳ Refresh Cloud Data</button>
+          <button id="readbackBtn" class="btn" disabled>✓ Cloud Readback Check</button>
+          <button id="exportCsvBtn" class="btn secondary">⬇ Export CSV</button>
+        </div>
       </div>
-      <div class="grid2" style="margin-top:12px">
-        <div class="stat"><small>Live Edge Prediction</small><strong id="predTxt">Idle</strong></div>
-        <div class="stat"><small>Last Sent to Pico</small><strong id="sentTxt">—</strong></div>
+
+      <div class="hero-grid">
+        <div class="metric-box">
+          <small>Total Recorded Focus</small>
+          <strong id="kpiFocus" class="ok mono">00:00</strong>
+        </div>
+        <div class="metric-box">
+          <small>Focus Efficiency</small>
+          <strong id="kpiEfficiency" class="accent">—</strong>
+        </div>
+        <div class="metric-box">
+          <small>AI On-Task Rate</small>
+          <strong id="kpiAiOnTask">—</strong>
+        </div>
+        <div class="metric-box">
+          <small>Stored Cloud Events</small>
+          <strong id="kpiEvents" class="mono">0</strong>
+        </div>
+      </div>
+
+      <div class="dash-grid">
+        <div class="card">
+          <h2>Focus Time by Subject <span class="sub">Aggregated per session</span></h2>
+          <div id="subjectBars" class="bar-list">
+            <span style="color:var(--muted);font-size:0.84rem">No subject sessions recorded yet.</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Edge AI Attention Distribution <span class="sub">From recorded events</span></h2>
+          <div id="aiBars" class="bar-list">
+            <span style="color:var(--muted);font-size:0.84rem">No AI telemetry recorded yet.</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="table-tools">
+          <h2 style="margin:0">Live &amp; Historical Events Stream <span id="eventsCountTxt" class="sub mono">0 rows</span></h2>
+          <div style="width:210px">
+            <select id="eventFilter">
+              <option value="ALL">All Event Types</option>
+              <option value="STATE_CHANGE">STATE_CHANGE</option>
+              <option value="SESSION_STARTED">SESSION_STARTED</option>
+              <option value="SESSION_PAUSED">SESSION_PAUSED</option>
+              <option value="SESSION_RESUMED">SESSION_RESUMED</option>
+              <option value="SESSION_ENDED">SESSION_ENDED</option>
+              <option value="SUBJECTS_UPDATED">SUBJECTS_UPDATED</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Event</th>
+                <th>State</th>
+                <th>Subject</th>
+                <th>Focus</th>
+                <th>Ultrasonic</th>
+                <th>AI State</th>
+                <th>Cloud</th>
+              </tr>
+            </thead>
+            <tbody id="eventsBody"></tbody>
+          </table>
+        </div>
       </div>
     </section>
 
-    <section class="card">
-      <h2>3. Live Session Overview</h2>
-      <div class="grid2">
-        <div class="stat"><small>Subject</small><strong id="stSubject">—</strong></div>
-        <div class="stat"><small>System State</small><strong id="stState">—</strong></div>
-        <div class="stat"><small>Focus Time</small><strong id="stFocus">00:00</strong></div>
-        <div class="stat"><small>Break / Off-Task</small><strong id="stOther">00:00 / 00:00</strong></div>
-        <div class="stat"><small>Ultrasonic Presence</small><strong id="stUs">—</strong></div>
-        <div class="stat"><small>Pico Camera View</small><strong id="stCam">—</strong></div>
-      </div>
-    </section>
-
-    <section class="card">
-      <h2>4. Push Settings to Pico (Wireless)</h2>
-      <label>Subjects (separated by | , 1–12 items)</label>
-      <input id="subjectsInput" value="Math|Physics|CS|German" />
-      <label>Leave Durations in minutes (4 numbers separated by |)</label>
-      <input id="leaveInput" value="5|10|15|20" />
-      <div class="row">
-        <button id="pushSettingsBtn" disabled>Send to Pico</button>
-        <button id="readbackBtn" class="secondary" disabled>Cloud Readback</button>
-      </div>
-      <p id="settingsStatus" style="font-size:0.84rem;color:var(--muted);margin:10px 0 0">Connect to Pico first to push settings wirelessly.</p>
-    </section>
-
-    <section class="card wide">
-      <h2>5. Live Events Stream</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Time</th><th>Event</th><th>State</th><th>Subject</th><th>Ultrasonic</th><th>AI</th><th>Cloud</th>
-            </tr>
-          </thead>
-          <tbody id="eventsBody"></tbody>
-        </table>
-      </div>
-    </section>
   </main>
 
   <script type="module" src="./app.js"></script>
