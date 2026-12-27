@@ -1,6 +1,3 @@
-import { FilesetResolver, FaceLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-
 // =========================================================================
 // عدّل سطر key ده بس بمفتاح Supabase الـ Publishable / Anon Key
 // =========================================================================
@@ -13,6 +10,7 @@ const DEFAULTS = {
 const $ = (id) => document.getElementById(id);
 
 const state = {
+  createClient: null,
   model: null,
   landmarker: null,
   stream: null,
@@ -37,7 +35,6 @@ const state = {
   lastSent: null,
 };
 
-// Web Worker keeps Edge AI ticking even when switching browser tabs or minimizing
 const workerCode = `
   let timer = null;
   onmessage = (e) => {
@@ -61,6 +58,7 @@ function esc(v) {
 
 function log(msg) {
   const el = $("log");
+  if (!el) return;
   const ts = new Date().toLocaleTimeString();
   el.textContent = `[${ts}] ${msg}\n` + el.textContent.slice(0, 2200);
 }
@@ -74,7 +72,39 @@ function fmtMs(ms) {
   return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
 }
 
-// --- Smooth Top Site Switcher (Workspace <-> Analytics Dashboard) ---
+function withTimeout(promise, ms, label) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} timed out (${ms / 1000}s)`)), ms)),
+  ]);
+}
+
+async function importWithFallback(urls, label, timeoutMs = 15000) {
+  let lastErr;
+  for (const url of urls) {
+    try {
+      return await withTimeout(import(url), timeoutMs, `${label} (${new URL(url).host})`);
+    } catch (err) {
+      lastErr = err;
+      log(`Fallback: ${err.message}`);
+    }
+  }
+  throw lastErr;
+}
+
+// --- Dark / Light Mode ---
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  localStorage.setItem("pn_theme", theme);
+  $("themeToggleBtn").textContent = theme === "dark" ? "☀️" : "🌙";
+}
+applyTheme(localStorage.getItem("pn_theme") || "dark");
+$("themeToggleBtn").onclick = () => {
+  const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  applyTheme(next);
+};
+
+// --- View Switcher ---
 function switchView(name) {
   document.querySelectorAll(".view").forEach((el) => el.classList.remove("active"));
   document.querySelectorAll(".nav-tab").forEach((el) => el.classList.remove("active"));
@@ -82,19 +112,15 @@ function switchView(name) {
   if (target) target.classList.add("active");
   const btn = document.querySelector(`.nav-tab[data-view="${name}"]`);
   if (btn) btn.classList.add("active");
-  if (name === "dashboard") {
-    renderDashboard();
-  }
+  if (name === "dashboard") renderDashboard();
 }
-
 document.querySelectorAll(".nav-tab").forEach((btn) => {
   btn.onclick = () => switchView(btn.dataset.view);
 });
-
 $("toggleSettingsDrawerBtn").onclick = () => $("settingsDrawer").classList.toggle("open");
 $("closeDrawerBtn").onclick = () => $("settingsDrawer").classList.remove("open");
 
-// --- Exact Polar Decomposition + Euler Angles matching camera_ai/pose.py ---
+// --- Pose & RBF SVM ---
 function inv3(m) {
   const a = m[0], b = m[1], c = m[2], d = m[3], e = m[4], f = m[5], g = m[6], h = m[7], i = m[8];
   const A = e*i - f*h, B = -(d*i - f*g), C = d*h - e*g;
@@ -140,13 +166,9 @@ function poseFromMatrix(matObj) {
   if (cosY < 1e-3) return null;
   const rawPitch = Math.atan2(Q[7], Q[8]) * (180 / Math.PI);
   const rawYaw = Math.atan2(-Q[6], cosY) * (180 / Math.PI);
-  return {
-    yaw: state.model.yaw_sign * rawYaw,
-    pitch: state.model.pitch_sign * rawPitch,
-  };
+  return { yaw: state.model.yaw_sign * rawYaw, pitch: state.model.pitch_sign * rawPitch };
 }
 
-// --- Exact RBF SVM matching OpenCV delta72-svm ---
 function predictSvm(dYaw, dPitch) {
   const m = state.model;
   const x0 = Math.fround((dYaw - m.mean[0]) / m.scale[0]);
@@ -156,12 +178,10 @@ function predictSvm(dYaw, dPitch) {
   const gamma = m.gamma;
   for (const df of m.decision_functions) {
     let s = -df.rho;
-    const alpha = df.alpha;
-    const svidx = df.svidx;
+    const alpha = df.alpha, svidx = df.svidx;
     for (let t = 0; t < alpha.length; t++) {
       const k = svidx[t];
-      const dx = x0 - sv[k][0];
-      const dy = x1 - sv[k][1];
+      const dx = x0 - sv[k][0], dy = x1 - sv[k][1];
       s += alpha[t] * Math.exp(-gamma * (dx * dx + dy * dy));
     }
     votes[s > 0 ? df.i : df.j] += 1;
@@ -171,7 +191,6 @@ function predictSvm(dYaw, dPitch) {
   return best;
 }
 
-// --- Background-safe FreshStates matching gateway/camera.py ---
 function observeState(value, nowSec) {
   const prev = state.prevObs;
   state.prevObs = [value, nowSec];
@@ -191,7 +210,6 @@ function takeState(nowSec) {
   return value;
 }
 
-// --- Decision Boundary Canvas ---
 function buildBackground() {
   const canvas = $("poseMap");
   const ctx = canvas.getContext("2d");
@@ -202,13 +220,9 @@ function buildBackground() {
     const dp = ((h / 2) - y) / 3.2;
     for (let x = 0; x < w; x++) {
       const dy = (x - (w / 2)) / 3.75;
-      const cls = predictSvm(dy, dp);
-      const rgb = palette[cls];
+      const rgb = palette[predictSvm(dy, dp)];
       const idx = (y * w + x) * 4;
-      img.data[idx] = rgb[0];
-      img.data[idx + 1] = rgb[1];
-      img.data[idx + 2] = rgb[2];
-      img.data[idx + 3] = 255;
+      img.data[idx] = rgb[0]; img.data[idx + 1] = rgb[1]; img.data[idx + 2] = rgb[2]; img.data[idx + 3] = 255;
     }
   }
   state.bgImage = img;
@@ -226,7 +240,7 @@ function drawPoseMap(pt, caption) {
   ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2);
   ctx.stroke();
 
-  ctx.fillStyle = "rgba(7,11,20,0.8)";
+  ctx.fillStyle = "rgba(7,11,20,0.82)";
   ctx.fillRect(0, 0, w, 32);
   ctx.fillStyle = "#f8fafc";
   ctx.font = "13px ui-monospace, monospace";
@@ -235,14 +249,8 @@ function drawPoseMap(pt, caption) {
   if (pt) {
     const px = Math.max(8, Math.min(w - 8, w / 2 + pt[0] * 3.75));
     const py = Math.max(38, Math.min(h - 8, h / 2 - pt[1] * 3.2));
-    ctx.beginPath();
-    ctx.arc(px, py, 9, 0, Math.PI * 2);
-    ctx.fillStyle = "#ffffff";
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(px, py, 6, 0, Math.PI * 2);
-    ctx.fillStyle = "#0f172a";
-    ctx.fill();
+    ctx.beginPath(); ctx.arc(px, py, 9, 0, Math.PI * 2); ctx.fillStyle = "#ffffff"; ctx.fill();
+    ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fillStyle = "#0f172a"; ctx.fill();
   }
 }
 
@@ -252,10 +260,7 @@ function drawCalibrationScreen(secLeft, count) {
   const w = canvas.width, h = canvas.height;
   ctx.fillStyle = "#0b1526";
   ctx.fillRect(0, 0, w, h);
-  ctx.beginPath();
-  ctx.arc(w / 2, h / 2, 13, 0, Math.PI * 2);
-  ctx.fillStyle = "#facc15";
-  ctx.fill();
+  ctx.beginPath(); ctx.arc(w / 2, h / 2, 13, 0, Math.PI * 2); ctx.fillStyle = "#facc15"; ctx.fill();
   ctx.fillStyle = "#f8fafc";
   ctx.font = "15px system-ui, sans-serif";
   ctx.textAlign = "center";
@@ -269,42 +274,70 @@ function median(arr) {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
-// --- Load Edge AI Models Locally in Browser ---
+// --- Resilient Edge AI Loader (Stage Progress + Automatic CDN Fallback) ---
 async function initModels() {
   try {
-    const resp = await fetch("./models/svm72-web.json");
+    $("edgeBadge").className = "pill";
+    $("edgeBadge").textContent = "Edge AI: 1/3 SVM…";
+    const resp = await withTimeout(fetch("./models/svm72-web.json"), 12000, "svm72-web.json");
     if (!resp.ok) throw new Error(`svm72-web.json HTTP ${resp.status}`);
     state.model = await resp.json();
     const [exX, exY] = state.model.example;
-    const got = predictSvm(exX[0], exX[1]);
-    if (got !== exY) throw new Error(`SVM self-check failed (${got} != ${exY})`);
+    if (predictSvm(exX[0], exX[1]) !== exY) throw new Error("SVM self-check failed");
     buildBackground();
 
-    const vision = await FilesetResolver.forVisionTasks(
-      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-    );
-    state.landmarker = await FaceLandmarker.createFromOptions(vision, {
-      baseOptions: { modelAssetPath: "./models/face_landmarker.task", delegate: "CPU" },
-      runningMode: "VIDEO",
-      numFaces: 2,
-      outputFacialTransformationMatrixes: true,
-    });
+    $("edgeBadge").textContent = "Edge AI: 2/3 WASM…";
+    const mpSources = [
+      {
+        js: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14",
+        wasm: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm",
+      },
+      {
+        js: "https://unpkg.com/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs",
+        wasm: "https://unpkg.com/@mediapipe/tasks-vision@0.10.14/wasm",
+      },
+    ];
+
+    let loaded = false;
+    let lastErr;
+    for (const src of mpSources) {
+      try {
+        const mp = await withTimeout(import(src.js), 15000, `MediaPipe JS (${new URL(src.js).host})`);
+        const vision = await withTimeout(mp.FilesetResolver.forVisionTasks(src.wasm), 20000, "MediaPipe WASM");
+        $("edgeBadge").textContent = "Edge AI: 3/3 Face Model…";
+        state.landmarker = await withTimeout(
+          mp.FaceLandmarker.createFromOptions(vision, {
+            baseOptions: { modelAssetPath: "./models/face_landmarker.task", delegate: "CPU" },
+            runningMode: "VIDEO",
+            numFaces: 2,
+            outputFacialTransformationMatrixes: true,
+          }),
+          25000,
+          "face_landmarker.task"
+        );
+        loaded = true;
+        break;
+      } catch (err) {
+        lastErr = err;
+        log(`MediaPipe retry: ${err.message}`);
+      }
+    }
+    if (!loaded) throw lastErr;
+
     $("edgeBadge").textContent = "Edge AI: Ready";
     $("edgeBadge").className = "pill ok";
-    log("Edge AI loaded locally (svm72-web.json + MediaPipe WASM).");
+    log("Edge AI ready locally (svm72 + MediaPipe WASM).");
   } catch (err) {
-    $("edgeBadge").textContent = "Edge AI: Error";
+    $("edgeBadge").textContent = "Edge AI: Failed";
     $("edgeBadge").className = "pill warn";
-    log(`Model load error: ${err.message}`);
+    log(`Edge AI error: ${err.message}`);
   }
 }
 
-// --- Camera & Inference Loop ---
+// --- Camera & Inference ---
 async function startCamera() {
-  if (!state.landmarker) return alert("Wait for Edge AI models to finish loading.");
-  if (!state.connected && $("sbUrl").value.trim() && $("sbKey").value.trim() && $("deviceId").value.trim()) {
-    connectCloud();
-  }
+  if (!state.landmarker) return alert("Edge AI is not ready yet — check Live Link Diagnostics log.");
+  if (!state.connected) connectCloud();
   const video = $("webcam");
   state.stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
   video.srcObject = state.stream;
@@ -370,12 +403,11 @@ function runTick() {
         } else {
           state.calSamples = [];
           state.calReadyAt = nowMs + 2000;
-          log("Calibration retry — keep 1 face clearly visible.");
+          log("Calibration retry — keep 1 face visible.");
         }
       }
     } else {
-      let label = null;
-      let pt = null;
+      let label = null, pt = null;
       if (res.faceLandmarks.length === 0) {
         label = "NO_FACE";
       } else if (res.faceLandmarks.length === 1) {
@@ -405,7 +437,7 @@ function runTick() {
   }
 }
 
-// --- Supabase Realtime + Cloud PostgreSQL ---
+// --- Supabase Realtime + Cloud DB ---
 function sendToPico(line) {
   if (!state.channel || !state.connected) {
     $("sentTxt").textContent = "Not connected";
@@ -446,8 +478,8 @@ async function loadCloudHistory() {
     .limit(250);
 
   if (error) {
-    log(`Cloud history load error: ${error.message}`);
-    $("cloudBadge").textContent = "Cloud: Auth/RLS";
+    log(`Cloud history error: ${error.message}`);
+    $("cloudBadge").textContent = "Cloud: Error";
     $("cloudBadge").className = "pill warn";
     return;
   }
@@ -455,9 +487,7 @@ async function loadCloudHistory() {
   let added = 0;
   for (const row of data || []) {
     if (row.payload && typeof row.payload === "object") {
-      if (addEventRecord(row.payload, row.received_at || row.stored_at || new Date().toISOString(), true)) {
-        added++;
-      }
+      if (addEventRecord(row.payload, row.received_at || row.stored_at || new Date().toISOString(), true)) added++;
     }
   }
   state.events.sort((a, b) => String(b._received_at).localeCompare(String(a._received_at)));
@@ -469,7 +499,7 @@ async function loadCloudHistory() {
   $("cloudBadge").textContent = "Cloud: OK";
   $("cloudBadge").className = "pill ok";
   renderDashboard();
-  log(`Loaded ${added} cloud event(s) from Supabase.`);
+  log(`Loaded ${added} cloud event(s).`);
 }
 
 async function flushPending() {
@@ -522,13 +552,11 @@ function handlePicoLine(line) {
     renderDashboard();
     flushPending();
   } catch (e) {
-    log(`Invalid event line: ${e.message}`);
+    log(`Invalid event: ${e.message}`);
   }
 }
 
-// --- Analytics Dashboard Rendering ---
 function renderDashboard() {
-  // 1) Aggregate per-session counters so cumulative focus_ms is not double-counted
   const sessions = new Map();
   const aiCounts = { SCREEN: 0, DESK: 0, LOOKING_AWAY: 0, NO_FACE: 0 };
 
@@ -544,90 +572,63 @@ function renderDashboard() {
     sessions.set(sid, prev);
   }
 
-  let totalFocus = 0, totalBreak = 0, totalWasted = 0;
+  let totalFocus = 0, totalWasted = 0;
   const bySubject = new Map();
   for (const s of sessions.values()) {
     totalFocus += s.focus;
-    totalBreak += s.brk;
     totalWasted += s.wasted;
-    if (s.focus > 0) {
-      bySubject.set(s.subject, (bySubject.get(s.subject) || 0) + s.focus);
-    }
+    if (s.focus > 0) bySubject.set(s.subject, (bySubject.get(s.subject) || 0) + s.focus);
   }
 
   const activeMs = totalFocus + totalWasted;
-  const eff = activeMs > 0 ? `${((totalFocus / activeMs) * 100).toFixed(1)}%` : "—";
   const aiTotal = aiCounts.SCREEN + aiCounts.DESK + aiCounts.LOOKING_AWAY + aiCounts.NO_FACE;
-  const aiOnTask = aiTotal > 0 ? `${(((aiCounts.SCREEN + aiCounts.DESK) / aiTotal) * 100).toFixed(1)}%` : "—";
-
   $("kpiFocus").textContent = fmtMs(totalFocus);
-  $("kpiEfficiency").textContent = eff;
-  $("kpiAiOnTask").textContent = aiOnTask;
+  $("kpiEfficiency").textContent = activeMs > 0 ? `${((totalFocus / activeMs) * 100).toFixed(1)}%` : "—";
+  $("kpiAiOnTask").textContent = aiTotal > 0 ? `${(((aiCounts.SCREEN + aiCounts.DESK) / aiTotal) * 100).toFixed(1)}%` : "—";
   $("kpiEvents").textContent = String(state.events.length);
 
-  // 2) Subject Bars
   const subjEntries = [...bySubject.entries()].sort((a, b) => b[1] - a[1]);
-  if (!subjEntries.length) {
-    $("subjectBars").innerHTML = `<span style="color:var(--muted);font-size:0.84rem">Start a study session on Pico to populate subject analytics.</span>`;
-  } else {
-    const maxSubj = subjEntries[0][1] || 1;
-    $("subjectBars").innerHTML = subjEntries
-      .map(([name, ms]) => `
+  $("subjectBars").innerHTML = subjEntries.length
+    ? subjEntries.map(([name, ms]) => `
         <div>
-          <div class="bar-item-head">
-            <span>${esc(name)}</span>
-            <span class="mono" style="color:var(--muted)">${fmtMs(ms)}</span>
-          </div>
-          <div class="bar-track"><div class="bar-fill" style="width:${Math.max(4, (ms / maxSubj) * 100).toFixed(1)}%"></div></div>
-        </div>`)
-      .join("");
-  }
+          <div class="bar-item-head"><span>${esc(name)}</span><span class="mono" style="color:var(--muted)">${fmtMs(ms)}</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:${Math.max(4, (ms / (subjEntries[0][1] || 1)) * 100).toFixed(1)}%"></div></div>
+        </div>`).join("")
+    : `<span style="color:var(--muted);font-size:0.84rem">No subject sessions recorded yet.</span>`;
 
-  // 3) AI State Distribution Bars
   const aiPalette = {
     SCREEN: "linear-gradient(90deg, #38bdf8, #0ea5e9)",
     DESK: "linear-gradient(90deg, #4ade80, #22c55e)",
     LOOKING_AWAY: "linear-gradient(90deg, #fbbf24, #f59e0b)",
     NO_FACE: "linear-gradient(90deg, #f87171, #ef4444)",
   };
-  if (aiTotal === 0) {
-    $("aiBars").innerHTML = `<span style="color:var(--muted);font-size:0.84rem">Run Browser Edge AI with Pico connected to see attention breakdown.</span>`;
-  } else {
-    $("aiBars").innerHTML = Object.entries(aiCounts)
-      .map(([label, cnt]) => {
+  $("aiBars").innerHTML = aiTotal > 0
+    ? Object.entries(aiCounts).map(([label, cnt]) => {
         const pct = ((cnt / aiTotal) * 100).toFixed(1);
         return `
           <div>
-            <div class="bar-item-head">
-              <span class="mono">${label}</span>
-              <span class="mono" style="color:var(--muted)">${pct}% (${cnt})</span>
-            </div>
+            <div class="bar-item-head"><span class="mono">${label}</span><span class="mono" style="color:var(--muted)">${pct}% (${cnt})</span></div>
             <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${aiPalette[label]}"></div></div>
           </div>`;
-      })
-      .join("");
-  }
+      }).join("")
+    : `<span style="color:var(--muted);font-size:0.84rem">No AI telemetry recorded yet.</span>`;
 
-  // 4) Events Table with Filter
   const filter = $("eventFilter").value;
   const rows = filter === "ALL" ? state.events : state.events.filter((e) => e.event_type === filter);
   $("eventsCountTxt").textContent = `${rows.length} rows`;
-  $("eventsBody").innerHTML = rows
-    .slice(0, 120)
-    .map((ev) => {
-      const stCls = ev.system_state === "FOCUS" ? "focus" : ev.system_state === "PAUSED" ? "warn" : "info";
-      return `<tr>
-        <td class="mono">${esc(new Date(ev._received_at).toLocaleTimeString())}</td>
-        <td class="mono">${esc(ev.event_type)}</td>
-        <td><span class="tag ${stCls}">${esc(ev.system_state || "—")}</span></td>
-        <td>${esc(ev.subject || "—")}</td>
-        <td class="mono">${fmtMs(ev.focus_ms)}</td>
-        <td>${esc(ev.ultrasonic_state || "—")}</td>
-        <td class="mono">${esc(ev.camera_state || "—")}</td>
-        <td>${ev._synced ? "✅" : "⏳"}</td>
-      </tr>`;
-    })
-    .join("");
+  $("eventsBody").innerHTML = rows.slice(0, 120).map((ev) => {
+    const stCls = ev.system_state === "FOCUS" ? "focus" : ev.system_state === "PAUSED" ? "warn" : "info";
+    return `<tr>
+      <td class="mono">${esc(new Date(ev._received_at).toLocaleTimeString())}</td>
+      <td class="mono">${esc(ev.event_type)}</td>
+      <td><span class="tag ${stCls}">${esc(ev.system_state || "—")}</span></td>
+      <td>${esc(ev.subject || "—")}</td>
+      <td class="mono">${fmtMs(ev.focus_ms)}</td>
+      <td>${esc(ev.ultrasonic_state || "—")}</td>
+      <td class="mono">${esc(ev.camera_state || "—")}</td>
+      <td>${ev._synced ? "✅" : "⏳"}</td>
+    </tr>`;
+  }).join("");
 }
 
 function exportCsv() {
@@ -635,19 +636,15 @@ function exportCsv() {
   const cols = ["received_at", "device_id", "event_id", "session_id", "event_type", "system_state", "subject", "ultrasonic_state", "camera_state", "focus_ms", "break_ms", "wasted_ms"];
   const lines = [cols.join(",")];
   for (const ev of state.events) {
-    lines.push(cols.map((k) => {
-      const v = k === "received_at" ? ev._received_at : (ev[k] ?? "");
-      return `"${String(v).replace(/"/g, '""')}"`;
-    }).join(","));
+    lines.push(cols.map((k) => `"${String(k === "received_at" ? ev._received_at : (ev[k] ?? "")).replace(/"/g, '""')}"`).join(","));
   }
-  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
+  a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" }));
   a.download = `procrastinot-${state.deviceId.slice(-6) || "events"}.csv`;
   a.click();
 }
 
-function connectCloud() {
+async function connectCloud() {
   const url = $("sbUrl").value.trim();
   const key = $("sbKey").value.trim();
   const dev = $("deviceId").value.trim().toLowerCase();
@@ -655,7 +652,25 @@ function connectCloud() {
     $("settingsDrawer").classList.add("open");
     $("picoBadge").textContent = "Pico: Set API Key";
     $("picoBadge").className = "pill warn";
-    log("Paste your Supabase Publishable/Anon Key in DEFAULTS (app.js) or in ⚙️ settings.");
+    log("Set your Supabase Publishable/Anon Key in DEFAULTS (app.js) or ⚙️ settings.");
+    return;
+  }
+
+  try {
+    if (!state.createClient) {
+      const mod = await importWithFallback(
+        [
+          "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm",
+          "https://esm.sh/@supabase/supabase-js@2",
+        ],
+        "Supabase JS"
+      );
+      state.createClient = mod.createClient;
+    }
+  } catch (err) {
+    $("picoBadge").textContent = "Pico: SDK Error";
+    $("picoBadge").className = "pill warn";
+    log(`Supabase SDK load failed: ${err.message}`);
     return;
   }
 
@@ -665,7 +680,7 @@ function connectCloud() {
   state.deviceId = dev;
 
   if (state.channel && state.sb) state.sb.removeChannel(state.channel);
-  state.sb = createClient(url, key);
+  state.sb = state.createClient(url, key);
   state.channel = state.sb.channel(`procrastinot:${dev}`, { config: { broadcast: { self: false } } });
   state.channel
     .on("broadcast", { event: "pico_msg" }, ({ payload }) => {
@@ -711,16 +726,14 @@ async function cloudReadback() {
     .eq("device_id", latest.device_id)
     .eq("event_id", latest.event_id)
     .maybeSingle();
-  if (error || !data) {
-    $("readbackStatus").textContent = `❌ Readback failed: ${error ? error.message : "record not found"}`;
-  } else {
-    $("readbackStatus").textContent = `✅ Verified in Supabase: event ${data.event_id} stored at ${new Date(data.stored_at).toLocaleString()}`;
-  }
+  $("readbackStatus").textContent = (error || !data)
+    ? `❌ Readback failed: ${error ? error.message : "record not found"}`
+    : `✅ Verified in Supabase: event ${data.event_id} stored at ${new Date(data.stored_at).toLocaleString()}`;
 }
 
-// --- UI Event Wiring ---
 $("connectBtn").onclick = connectCloud;
 $("disconnectBtn").onclick = disconnectCloud;
+$("retryModelsBtn").onclick = initModels;
 $("startAiBtn").onclick = startCamera;
 $("recalBtn").onclick = startCalibration;
 $("stopAiBtn").onclick = stopCamera;
@@ -746,7 +759,6 @@ window.addEventListener("keydown", (e) => {
 });
 setInterval(flushPending, 5000);
 
-// --- Auto-fill from URL params -> localStorage -> DEFAULTS ---
 const params = new URLSearchParams(location.search);
 const hasDefaultKey = DEFAULTS.key && !DEFAULTS.key.includes("PUT_YOUR_");
 $("sbUrl").value = params.get("url") || localStorage.getItem("pn_url") || DEFAULTS.url;
