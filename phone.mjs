@@ -9,7 +9,7 @@ async function request(send,path,options) {
   } catch(error) {
     if(controller.signal.aborted) throw Error("Timeout after 15 s. Check the phone before retrying.");
     if(globalThis.navigator?.onLine===false) throw Error("Browser offline. Reconnect and try again.");
-    throw Error("Network or browser blocked the request. Try Check connection on another network.");
+    throw Error("No readable response. Check Chrome DevTools → Network → ntfy.sh for the error code.");
   } finally {clearTimeout(timer);}
   if(!response.ok) {
     const hint=response.status===429?"Rate limit. Wait before retrying.":
@@ -26,7 +26,11 @@ export async function health(send) {
 }
 export async function publish(send,topic,body) {
   if(!/^[0-9a-f]{32}$/.test(topic)) throw Error("Invalid topic");
-  await request(send,"pn-"+topic,{method:"POST",body});
+  const channel="pn-"+topic;
+  const response=await request(send,"",{method:"POST",body:JSON.stringify({topic:channel,message:body})});
+  const ack=await response.json().catch(()=>null);
+  if(!ack?.id || ack.event!=="message" || ack.topic!==channel)
+    throw Error("No matching confirmation. Check the phone before retrying.");
 }
 // Only live device events, never historical records.
 export function alerts(send) {

@@ -1,4 +1,4 @@
-import { alerts, publish, health } from './phone.mjs?v=261';
+import { alerts, publish, health } from './phone.mjs?v=262';
 import { openUSB } from './serial.mjs';
 import { commands, exchange } from './settings.mjs';
 import { FilesetResolver, FaceLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
