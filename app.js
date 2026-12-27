@@ -6,7 +6,7 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 // =========================================================================
 const DEFAULTS = {
   url: "https://bohmywmdkmsuveaolpbv.supabase.co",
-  key: "PUT_YOUR_PUBLISHABLE_OR_ANON_KEY_HERE",
+  key: "sb_publishable_2oAfi4bGtRyerMGpxbJ47w_oXQ1Dg2C",
   device: "16606cfab2c7f493",
 };
 
