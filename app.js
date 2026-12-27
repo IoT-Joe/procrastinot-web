@@ -113,6 +113,7 @@ function switchView(name) {
   if (target) target.classList.add("active");
   const btn = document.querySelector(`.nav-tab[data-view="${name}"]`);
   if (btn) btn.classList.add("active");
+  if (name === "test") resetTestView();
   if (name === "dashboard") renderDashboard();
 }
 document.querySelectorAll(".nav-tab").forEach((btn) => {
@@ -409,8 +410,49 @@ async function startCamera() {
   ticker.postMessage("start");
 }
 
+const testCanvas = $("testFace");
+const testContext = testCanvas.getContext("2d");
+
+function resetTestView() {
+  testContext.clearRect(0, 0, testCanvas.width, testCanvas.height);
+  $("testStatus").textContent = !state.running ? "Camera off" : state.base ? "Waiting for frame" : "Calibrating · look straight ahead";
+  $("testYaw").textContent = $("testPitch").textContent = $("testLast").textContent = "—";
+  $("testYaw").classList.remove("extreme");
+  $("testCamera").textContent = state.running ? "Recalibrate" : "Start Camera & Calibrate";
+  $("testStop").style.display = state.running ? "inline-flex" : "none";
+  $("testStop").hidden = !state.running;
+}
+
+function drawTestFace(video, faces, point) {
+  if (!$("view-test").classList.contains("active")) return;
+  const width = video.videoWidth;
+  const height = video.videoHeight;
+  if (testCanvas.width !== width || testCanvas.height !== height) {
+    testCanvas.width = width;
+    testCanvas.height = height;
+  }
+  testContext.drawImage(video, 0, 0, width, height);
+  if (faces.length === 1) {
+    testContext.fillStyle = "#5fffe3";
+    const size = Math.max(2, width / 320);
+    for (const dot of faces[0]) {
+      testContext.fillRect(dot.x * width - size / 2, dot.y * height - size / 2, size, size);
+    }
+  }
+  const valid = point && point.every(Number.isFinite);
+  const extreme = Boolean(valid && Math.abs(point[0]) > 50);
+  $("testStatus").textContent = !faces.length ? "NO FACE" : faces.length > 1 ? "Multiple faces" :
+    !state.base ? "Calibrating · look straight ahead" : !valid ? "Pose unavailable" :
+    extreme ? "|ΔYaw| > 50°" : "Tracking";
+  $("testYaw").classList.toggle("extreme", extreme);
+  $("testYaw").textContent = valid ? point[0].toFixed(2) + "°" : "—";
+  $("testPitch").textContent = valid ? point[1].toFixed(2) + "°" : "—";
+  if (valid) $("testLast").textContent = $("testYaw").textContent;
+}
+
 function startCalibration() {
   state.base = null;
+  resetTestView();
   state.calSamples = [];
   state.calReadyAt = performance.now() + 2500;
   state.lastCalSampleAt = 0;
@@ -419,6 +461,7 @@ function startCalibration() {
 
 function stopCamera() {
   state.running = false;
+  resetTestView();
   ticker.postMessage("stop");
   if (state.stream) state.stream.getTracks().forEach((t) => t.stop());
   state.stream = null;
@@ -453,6 +496,7 @@ function runTick() {
       }
       if (!document.hidden) {
         drawCalibrationScreen(Math.max(0, Math.ceil((state.calReadyAt - nowMs) / 1000)), state.calSamples.length);
+        drawTestFace(video, res.faceLandmarks, null);
       }
       if (state.calSamples.length >= 10) {
         const valid = state.calSamples.filter(Boolean);
@@ -486,7 +530,8 @@ function runTick() {
         const cap = pt
           ? `LIVE ${label} | dYaw ${pt[0].toFixed(1)}° dPitch ${pt[1].toFixed(1)}° | ${inferMs.toFixed(1)}ms`
           : `LIVE ${$("predTxt").textContent}`;
-        drawPoseMap(pt, cap);
+        if ($("view-test").classList.contains("active")) drawTestFace(video, res.faceLandmarks, pt);
+        else drawPoseMap(pt, cap);
       }
     }
   } catch (err) {
@@ -796,6 +841,8 @@ $("connectBtn").onclick = connectCloud;
 $("disconnectBtn").onclick = disconnectCloud;
 $("retryModelsBtn").onclick = initModels;
 $("startAiBtn").onclick = startCamera;
+$("testCamera").onclick = () => state.running ? startCalibration() : startCamera();
+$("testStop").onclick = stopCamera;
 $("recalBtn").onclick = startCalibration;
 $("stopAiBtn").onclick = stopCamera;
 $("togglePreviewBtn").onclick = () => {
