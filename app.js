@@ -1,4 +1,4 @@
-import { alerts, publish } from './phone.mjs';
+import { alerts, publish, health } from './phone.mjs?v=261';
 import { openUSB } from './serial.mjs';
 import { commands, exchange } from './settings.mjs';
 import { FilesetResolver, FaceLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
@@ -536,7 +536,7 @@ async function flushPending() {
   $("syncTxt").textContent = `${state.synced} synced / ${state.pending.length} pending`;
 }
 
-const notifyBreak=alerts(fetch);
+const notifyBreak=alerts((url,options)=>window.fetch(url,options));
 let phoneEnabled=false;
 let topic=localStorage.getItem("pn_ntfy");
 if(!/^[a-f0-9]{32}$/.test(topic||"")) {
@@ -555,10 +555,19 @@ $("phoneToggle").onclick=()=>{
   $("phoneToggle").textContent=phoneEnabled?"Disable reminders":"Enable reminders";
   phoneStatus(phoneEnabled?"Enabled for planned breaks on the active link":"Off for this tab");
 };
-$("phoneTest").onclick=async()=>{
-  try {await publish(fetch,topic,"ProcrastiNoT test reminder");phoneStatus("Test accepted by ntfy. Check your phone.");}
-  catch {phoneStatus("Test failed. Check internet access and try again.");}
-};
+async function checkPhone(test) {
+  $("phoneCheck").disabled=$("phoneTest").disabled=true;
+  phoneStatus(test?"Sending one test…":"Checking ntfy.sh…");
+  try {
+    const send=(url,options)=>window.fetch(url,options);
+    if(test) await publish(send,topic,"ProcrastiNoT test reminder");
+    else await health(send);
+    phoneStatus(test?"Test accepted by ntfy. Check the subscribed topic on your phone.":"ntfy.sh reachable. Now press Send test.");
+  } catch(error) {phoneStatus((test?"Test: ":"Connection: ")+error.message);}
+  finally { $("phoneCheck").disabled=$("phoneTest").disabled=false; }
+}
+$("phoneCheck").onclick=()=>checkPhone(false);
+$("phoneTest").onclick=()=>checkPhone(true);
 function handlePicoLine(line) {
   if (line.startsWith("ProcrastiNoT Canvas")) {
     $("bannerTxt").textContent = line;
@@ -570,7 +579,7 @@ function handlePicoLine(line) {
     const ev = JSON.parse(line.slice(8));
     if (phoneEnabled && (state.channel?.usb || (pair && ev.device_id===state.deviceId && Date.now()-lastHello<10000))) notifyBreak(ev,topic)
       .then(sent=>{if(sent)phoneStatus("Reminder accepted by ntfy.");})
-      .catch(()=>phoneStatus("Reminder failed. Check your connection."));
+      .catch(error=>phoneStatus("Reminder: "+error.message));
     const receivedAt = new Date().toISOString();
     addEventRecord(ev, receivedAt, false);
     state.events.sort((a, b) => String(b._received_at).localeCompare(String(a._received_at)));

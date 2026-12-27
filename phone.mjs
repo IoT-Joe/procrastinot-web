@@ -1,12 +1,34 @@
-// Only fresh USB events enter this function. Never replay cloud history.
+async function request(send,path,options) {
+  const controller = new AbortController();
+  const timer = setTimeout(()=>controller.abort(),15000);
+  let response;
+  try {
+    response=await send("https://ntfy.sh/"+path,{
+      ...options,credentials:"omit",referrerPolicy:"no-referrer",signal:controller.signal
+    });
+  } catch(error) {
+    if(controller.signal.aborted) throw Error("Timeout after 15 s. Check the phone before retrying.");
+    if(globalThis.navigator?.onLine===false) throw Error("Browser offline. Reconnect and try again.");
+    throw Error("Network or browser blocked the request. Try Check connection on another network.");
+  } finally {clearTimeout(timer);}
+  if(!response.ok) {
+    const hint=response.status===429?"Rate limit. Wait before retrying.":
+      [401,403].includes(response.status)?"Access denied. Check server permissions.":
+      response.status>=500?"Server error. Retry later.":"Request rejected.";
+    throw Error("HTTP "+response.status+" · "+hint);
+  }
+  return response;
+}
+export async function health(send) {
+  const response=await request(send,"v1/health",{method:"GET",cache:"no-store"});
+  const info=await response.json().catch(()=>null);
+  if(!info?.healthy) throw Error("Unexpected health response. Check your network sign-in.");
+}
 export async function publish(send,topic,body) {
   if(!/^[0-9a-f]{32}$/.test(topic)) throw Error("Invalid topic");
-  const response=await send("https://ntfy.sh/pn-"+topic,{
-    method:"POST",body,credentials:"omit",referrerPolicy:"no-referrer",
-    signal:AbortSignal.timeout(8000)
-  });
-  if(!response.ok) throw Error("Notification service unavailable");
+  await request(send,"pn-"+topic,{method:"POST",body});
 }
+// Only live device events, never historical records.
 export function alerts(send) {
   const seen=new Set();
   return async (ev,topic)=>{
