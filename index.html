@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ProcrastiNoT — Edge AI &amp; IoT Web Platform</title>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --border: #334155;
+      --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8;
+      --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
+    header { padding: 16px 24px; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+    header h1 { margin: 0; font-size: 1.25rem; }
+    .badge { font-size: 0.78rem; padding: 4px 10px; border-radius: 999px; background: #0c4a6e; color: #7dd3fc; border: 1px solid #0284c7; }
+    .badge.ok { background: #14532d; color: #86efac; border-color: #16a34a; }
+    .badge.warn { background: #78350f; color: #fde68a; border-color: #d97706; }
+    main { max-width: 1200px; margin: 0 auto; padding: 20px; display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .card.wide { grid-column: 1 / -1; }
+    h2 { margin: 0 0 12px; font-size: 1rem; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
+    label { display: block; font-size: 0.82rem; color: var(--muted); margin: 8px 0 4px; }
+    input, button { font: inherit; border-radius: 8px; border: 1px solid var(--border); padding: 8px 10px; }
+    input { width: 100%; background: #0f172a; color: var(--text); }
+    button { background: #0284c7; color: #fff; border-color: #0284c7; cursor: pointer; font-weight: 600; }
+    button:hover { filter: brightness(1.1); }
+    button.secondary { background: #334155; border-color: #475569; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .stat { background: #0f172a; padding: 10px; border-radius: 8px; border: 1px solid var(--border); }
+    .stat small { color: var(--muted); display: block; font-size: 0.75rem; }
+    .stat strong { font-size: 1.05rem; }
+    canvas#poseMap { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--border); background: #0f2030; display: block; }
+    video#webcam { width: 100%; max-height: 150px; object-fit: cover; border-radius: 8px; background: #000; margin-top: 10px; display: block; }
+    video#webcam.hidden-keep-alive { width: 160px; height: 120px; position: fixed; left: -9999px; top: 0; pointer-events: none; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .mono { font-family: ui-monospace, monospace; font-size: 0.82rem; }
+    #log { max-height: 120px; overflow-y: auto; background: #0b1220; padding: 8px; border-radius: 8px; font-size: 0.78rem; color: #cbd5e1; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>ProcrastiNoT Web Edge Platform</h1>
+      <small style="color:var(--muted)">Client-side MediaPipe + RBF SVM (delta72) &bull; Wireless Supabase Realtime &bull; Zero Video Upload</small>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <span id="edgeBadge" class="badge">Edge AI: Loading…</span>
+      <span id="picoBadge" class="badge warn">Pico Link: Disconnected</span>
+      <span id="cloudBadge" class="badge warn">Cloud Sync: Idle</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>1. Device &amp; Cloud Connection</h2>
+      <label>Supabase Project URL</label>
+      <input id="sbUrl" value="https://bohmywmdkmsuveaolpbv.supabase.co" />
+      <label>Supabase Publishable / Anon Key (safe for browser)</label>
+      <input id="sbKey" type="password" placeholder="sb_publishable_... or eyJ..." />
+      <label>Pico Device ID (16-char hex printed on Pico / QR)</label>
+      <input id="deviceId" placeholder="e.g. e6635c858f..." />
+      <div class="row">
+        <button id="connectBtn">Connect Pico &amp; Cloud</button>
+        <button id="disconnectBtn" class="secondary" disabled>Disconnect</button>
+      </div>
+      <div class="grid2" style="margin-top:12px">
+        <div class="stat"><small>Firmware Banner</small><strong id="bannerTxt" class="mono">—</strong></div>
+        <div class="stat"><small>Cloud Synced / Pending</small><strong id="syncTxt">0 / 0</strong></div>
+      </div>
+      <div id="log" class="mono"></div>
+    </section>
+
+    <section class="card">
+      <h2>2. Browser Edge AI (delta72-svm) <span id="latencyTxt" class="mono" style="font-size:0.8rem;color:var(--muted)">— ms</span></h2>
+      <canvas id="poseMap" width="600" height="320"></canvas>
+      <video id="webcam" autoplay playsinline muted></video>
+      <div class="row">
+        <button id="startAiBtn">Start Camera &amp; Calibrate</button>
+        <button id="recalBtn" class="secondary" disabled>Recalibrate (R)</button>
+        <button id="stopAiBtn" class="secondary" disabled>Stop Camera</button>
+        <button id="togglePreviewBtn" class="secondary">Toggle Video</button>
+      </div>
+      <div class="grid2" style="margin-top:12px">
+        <div class="stat"><small>Live Edge Prediction</small><strong id="predTxt">Idle</strong></div>
+        <div class="stat"><small>Last Sent to Pico</small><strong id="sentTxt">—</strong></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. Live Session Overview</h2>
+      <div class="grid2">
+        <div class="stat"><small>Subject</small><strong id="stSubject">—</strong></div>
+        <div class="stat"><small>System State</small><strong id="stState">—</strong></div>
+        <div class="stat"><small>Focus Time</small><strong id="stFocus">00:00</strong></div>
+        <div class="stat"><small>Break / Off-Task</small><strong id="stOther">00:00 / 00:00</strong></div>
+        <div class="stat"><small>Ultrasonic Presence</small><strong id="stUs">—</strong></div>
+        <div class="stat"><small>Pico Camera View</small><strong id="stCam">—</strong></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>4. Push Settings to Pico (Wireless)</h2>
+      <label>Subjects (separated by | , 1–12 items)</label>
+      <input id="subjectsInput" value="Math|Physics|CS|German" />
+      <label>Leave Durations in minutes (4 numbers separated by |)</label>
+      <input id="leaveInput" value="5|10|15|20" />
+      <div class="row">
+        <button id="pushSettingsBtn" disabled>Send to Pico</button>
+        <button id="readbackBtn" class="secondary" disabled>Cloud Readback</button>
+      </div>
+      <p id="settingsStatus" style="font-size:0.84rem;color:var(--muted);margin:10px 0 0">Connect to Pico first to push settings wirelessly.</p>
+    </section>
+
+    <section class="card wide">
+      <h2>5. Live Events Stream</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th><th>Event</th><th>State</th><th>Subject</th><th>Ultrasonic</th><th>AI</th><th>Cloud</th>
+            </tr>
+          </thead>
+          <tbody id="eventsBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
