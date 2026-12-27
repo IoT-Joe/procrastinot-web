@@ -1,3 +1,4 @@
+import { alerts, publish } from './phone.mjs';
 import { openUSB } from './serial.mjs';
 import { commands, exchange } from './settings.mjs';
 import { FilesetResolver, FaceLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
@@ -448,7 +449,7 @@ function runTick() {
 
 // --- Supabase Realtime + Cloud PostgreSQL ---
 function sendToPico(line) {
-  if (!state.channel || !state.connected) {
+  if (!state.channel || !state.connected || (pair && !state.channel.usb && Date.now()-lastHello>10000)) {
     $("sentTxt").textContent = "Not connected";
     return false;
   }
@@ -535,6 +536,29 @@ async function flushPending() {
   $("syncTxt").textContent = `${state.synced} synced / ${state.pending.length} pending`;
 }
 
+const notifyBreak=alerts(fetch);
+let phoneEnabled=false;
+let topic=localStorage.getItem("pn_ntfy");
+if(!/^[a-f0-9]{32}$/.test(topic||"")) {
+  topic=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+  localStorage.setItem("pn_ntfy",topic);
+}
+$("phoneTopic").value="pn-"+topic;
+const phoneStatus=text=>{$("phoneStatus").textContent=text;};
+$("copyTopic").onclick=async()=>{
+  try {await navigator.clipboard.writeText($("phoneTopic").value);phoneStatus("Topic copied");}
+  catch { $("phoneTopic").select();phoneStatus("Copy the selected topic manually."); }
+};
+$("phoneToggle").onclick=()=>{
+  phoneEnabled=!phoneEnabled;
+  $("phoneToggle").setAttribute("aria-pressed",String(phoneEnabled));
+  $("phoneToggle").textContent=phoneEnabled?"Disable reminders":"Enable reminders";
+  phoneStatus(phoneEnabled?"Enabled for planned breaks on the active link":"Off for this tab");
+};
+$("phoneTest").onclick=async()=>{
+  try {await publish(fetch,topic,"ProcrastiNoT test reminder");phoneStatus("Test accepted by ntfy. Check your phone.");}
+  catch {phoneStatus("Test failed. Check internet access and try again.");}
+};
 function handlePicoLine(line) {
   if (line.startsWith("ProcrastiNoT Canvas")) {
     $("bannerTxt").textContent = line;
@@ -544,6 +568,9 @@ function handlePicoLine(line) {
   if (!line.startsWith("[EVENT] ")) return;
   try {
     const ev = JSON.parse(line.slice(8));
+    if (phoneEnabled && (state.channel?.usb || (pair && ev.device_id===state.deviceId && Date.now()-lastHello<10000))) notifyBreak(ev,topic)
+      .then(sent=>{if(sent)phoneStatus("Reminder accepted by ntfy.");})
+      .catch(()=>phoneStatus("Reminder failed. Check your connection."));
     const receivedAt = new Date().toISOString();
     addEventRecord(ev, receivedAt, false);
     state.events.sort((a, b) => String(b._received_at).localeCompare(String(a._received_at)));
@@ -692,12 +719,40 @@ function exportCsv() {
   a.click();
 }
 
+function claimUSB() {
+  if (state.channel?.usb) state.channel.send({payload:{line:"USB_ACTIVE"}}).catch(()=>{});
+}
+setInterval(claimUSB,1000);
+let lastHello = 0;
+let pair = localStorage.getItem('pn_pair') || '';
+$("pairFile").onchange = async e => {
+  try {
+    const data = JSON.parse(await e.target.files[0].text());
+    if (!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(data.url) ||
+        !/^sb_publishable_[a-zA-Z0-9_-]+$/.test(data.key) ||
+        !/^[0-9a-f]{48}$/.test(data.pair)) throw Error();
+    await disconnectCloud();
+    pair = data.pair;
+    localStorage.setItem("pn_pair",pair);
+    $("sbUrl").value=data.url;
+    $("sbKey").value=data.key;
+    $("deviceId").value="";
+    connectCloud();
+  } catch { $("usbStatus").textContent="Choose the local pair.json file."; }
+};
+setInterval(()=>{
+  if (pair && !state.channel?.usb && state.connected && Date.now()-lastHello>10000) {
+    $("picoBadge").textContent="Wi-Fi · waiting for Pico";
+    $("picoBadge").className="pill warn";
+    $("pushSettingsBtn").disabled=true;
+  }
+},1000);
 function connectCloud() {
   if (state.channel?.usb || usbOpening) return;
   const url = $("sbUrl").value.trim();
   const key = $("sbKey").value.trim();
   const dev = $("deviceId").value.trim().toLowerCase();
-  if (!url || !key || !dev || key.includes("PUT_YOUR_")) {
+  if (!url || !key || (!dev && !pair) || key.includes("PUT_YOUR_")) {
     $("settingsDrawer").classList.add("open");
     $("picoBadge").textContent = "Pico: Set API Key";
     $("picoBadge").className = "pill warn";
@@ -709,14 +764,29 @@ function connectCloud() {
   localStorage.setItem("pn_key", key);
   localStorage.setItem("pn_dev", dev);
   state.deviceId = dev;
+  lastHello=0;
 
   if (state.channel && state.sb) state.sb.removeChannel(state.channel);
   state.sb = createClient(url, key);
-  state.channel = state.sb.channel(`procrastinot:${dev}`, { config: { broadcast: { self: false } } });
+  state.channel = state.sb.channel(`procrastinot:${pair || dev}`, { config: { broadcast: { self: false } } });
   const subscribed = state.channel;
   state.channel
     .on("broadcast", { event: "pico_msg" }, ({ payload }) => {
-      if (state.channel === subscribed && payload && payload.line) handlePicoLine(payload.line);
+      if (state.channel !== subscribed || typeof payload?.line !== "string") return;
+      if (pair && /^\[HELLO\] [0-9a-f]{8,32}$/.test(payload.line)) {
+        const actual=payload.line.slice(8);
+        const first=!lastHello;
+        lastHello=Date.now();
+        state.deviceId=actual;
+        $("deviceId").value=actual;
+        localStorage.setItem("pn_dev",actual);
+        $("picoBadge").textContent="Pico Wi-Fi · online";
+        $("picoBadge").className="pill ok";
+        $("pushSettingsBtn").disabled=false;
+        if(first && actual!==dev) loadCloudHistory();
+        return;
+      }
+      handlePicoLine(payload.line);
     })
     .subscribe((status) => {
       if (state.channel !== subscribed) return;
@@ -726,7 +796,11 @@ function connectCloud() {
         $("picoBadge").className = "pill ok";
         $("connectBtn").disabled = true;
         $("disconnectBtn").disabled = false;
-        $("pushSettingsBtn").disabled = false;
+        $("pushSettingsBtn").disabled = !!pair;
+        if (pair) {
+          $("picoBadge").textContent="Wi-Fi · waiting for Pico";
+          $("picoBadge").className="pill warn";
+        }
         $("readbackBtn").disabled = false;
         log(`Subscribed to realtime channel procrastinot:${dev}`);
       } else {
@@ -745,7 +819,10 @@ async function disconnectCloud() {
   settingsExchange.cancel();
   const previous = state.channel;
   state.channel = null;
-  if (previous?.usb) await previous.close();
+  if (previous?.usb) {
+    await previous.send({payload:{line:"USB_RELEASE"}}).catch(()=>{});
+    await previous.close();
+  }
   else if (previous && state.sb) await state.sb.removeChannel(previous);
   state.channel = null;
   state.connected = false;
@@ -776,7 +853,11 @@ async function cloudReadback() {
 // --- UI Event Wiring ---
 let usbOpening = false;
 $("usbBtn").onclick = async () => {
-  if (state.channel?.usb) return disconnectCloud();
+  if (state.channel?.usb) {
+    await disconnectCloud();
+    if(pair) connectCloud();
+    return;
+  }
   if (!navigator.serial) {
     $("usbStatus").textContent = "Use desktop Chrome or Edge over HTTPS.";
     return;
@@ -792,10 +873,11 @@ $("usbBtn").onclick = async () => {
       $("usbStatus").textContent = error ? error.message : "USB closed";
       if (state.channel === link) {
         state.channel = null;
-        disconnectCloud();
+        disconnectCloud().then(()=>{ if(pair && !usbOpening) connectCloud(); });
       }
     });
     state.channel = link;
+    claimUSB();
     state.connected = true;
     $("connectBtn").disabled = true;
     $("disconnectBtn").disabled = false;
@@ -807,11 +889,12 @@ $("usbBtn").onclick = async () => {
     $("usbStatus").textContent = e.name === "NotFoundError" ? "No Pico selected" : "Close Thonny and the Python gateway, then retry. " + e.message;
   } finally {
     usbOpening = false;
+    if (!state.channel && pair) connectCloud();
     $("usbBtn").disabled = false;
   }
 };
 $("connectBtn").onclick = connectCloud;
-$("disconnectBtn").onclick = disconnectCloud;
+$("disconnectBtn").onclick = () => state.channel?.usb ? $("usbBtn").click() : disconnectCloud();
 $("startAiBtn").onclick = startCamera;
 $("testCamera").onclick = () => state.running ? startCalibration() : startCamera();
 $("testStop").onclick = stopCamera;
@@ -855,3 +938,5 @@ $("sbKey").value = params.get("key") || localStorage.getItem("pn_key") || (hasDe
 $("deviceId").value = params.get("device") || params.get("d") || localStorage.getItem("pn_dev") || DEFAULTS.device;
 
 initModels();
+if (pair && $("sbUrl").value && $("sbKey").value) connectCloud();
+else $("usbStatus").textContent="Wi-Fi setup · open ⚙ and select pair.json once";

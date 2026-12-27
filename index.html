@@ -450,7 +450,7 @@
       <div class="brand-dot"></div>
       <div>
         <h1>ProcrastiNoT</h1>
-        <small>Edge AI · USB &amp; Cloud · 2.3.1</small>
+        <small>Wi-Fi first · Manual USB · 2.6</small>
       </div>
     </div>
 
@@ -487,7 +487,9 @@
           <input id="sbKey" type="password" placeholder="sb_publishable_... or eyJ..." />
         </div>
         <div>
-          <label>Pico Device ID</label>
+          <label for="pairFile">Pair Wi-Fi once · select pair.json</label>
+          <input type="file" id="pairFile" accept=".json" />
+          <label for="deviceId">Pico Device ID</label>
           <input id="deviceId" placeholder="Your Pico device ID" />
         </div>
       </div>
@@ -582,6 +584,20 @@
             <p id="settingsStatus" role="status" aria-live="polite" style="font-size:0.8rem;color:var(--muted);margin:10px 0 0">
               Connect your Pico first. Save while idle.
             </p>
+          </div>
+
+          <div class="card">
+            <h2>Phone reminders <span class="sub">Wi-Fi or USB · optional</span></h2>
+            <p>Subscribe in the ntfy app on ntfy.sh. Keep the topic secret. Anyone who knows it can read and send messages.</p>
+            <label for="phoneTopic">Your ntfy topic</label>
+            <input id="phoneTopic" readonly />
+            <div class="btn-row">
+              <button class="btn secondary" id="copyTopic">Copy topic</button>
+              <button class="btn secondary" id="phoneTest">Send test</button>
+              <button class="btn" id="phoneToggle" aria-pressed="false">Enable reminders</button>
+            </div>
+            <p>Keep this tab open. Enabling sends a generic message through ntfy.sh when a planned break runs over. No video or study details.</p>
+            <p id="phoneStatus" role="status" aria-live="polite">Off for this tab</p>
           </div>
 
           <div class="card">
@@ -701,6 +717,6 @@
     </section>
   </main>
 
-  <script type="module" src="./app.js?v=231"></script>
+  <script type="module" src="./app.js?v=26"></script>
 </body>
 </html>
